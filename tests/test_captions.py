@@ -169,3 +169,24 @@ def test_a_shift_moves_a_joined_caption_as_a_whole():
     )
     line = apply_plan(subtitle, plan).subtitle.lines[0]
     assert (line.start_ms, line.end_ms) == (1500, 5500)
+
+
+def test_narration_in_rows_of_their_own():
+    subtitle = script(
+        [r"{\pos(200,437)}［この時代は　男も女も", r"{\pos(200,497)}ほとんどだった］"],
+        [r"{\pos(200,437)}［江戸時代に一般化した➡"],
+        [r"{\pos(200,437)}正座は貞宗が　まとめ上げた", r"{\pos(200,497)}礼儀作法に基づいている］"],
+        [
+            r"{\pos(200,437)}（",
+            r"{\pos(240,437)}時行",
+            r"{\pos(300,437)}）",
+            r"{\pos(200,497)}はい",
+        ],
+    )
+    options = {"remove_hearing_impaired": True, "remove_symbols": True}
+    assert texts(subtitle, strip_formatting=True, **options) == [
+        "この時代は　男も女も\\Nほとんどだった",
+        "江戸時代に一般化した",
+        "正座は貞宗が　まとめ上げた\\N礼儀作法に基づいている",
+        "はい",
+    ]
