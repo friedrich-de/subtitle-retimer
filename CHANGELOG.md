@@ -20,6 +20,8 @@ The first public release.
   lines of their own.
 - An HTTP API with keys, rate limits, a daily budget and upload limits; HTTPS
   behind a proxy, or plain HTTP on a home network with `RETIMER_ALLOW_HTTP`.
+- A server can keep a copy of the subtitles every job took in and put out, to
+  look into a bad result later (`RETIMER_KEEP_SUBTITLES_DAYS`, off by default).
 - A Dockerfile and a compose file for running it next to Jellyfin.
 - The benchmark and the real-file kit used to measure it.
 - Licensed under the AGPL-3.0.

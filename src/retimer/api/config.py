@@ -95,6 +95,12 @@ class ApiSettings(BaseModel):
     retention_hours: float = 24.0
     # Transcripts and embeddings are forgotten after this many days.
     cache_days: float = 30.0
+    # Copies of the subtitles that finished jobs took in and put out, for
+    # whoever runs the server to look into a bad result. Zero days keeps none.
+    # They stay when a client deletes its job, and the oldest go first when
+    # they measure more than the limit.
+    keep_subtitles_days: float = 0.0
+    keep_subtitles_bytes: int = 2048 * MB
 
     # Jobs that run side by side.
     workers: int = 1
@@ -114,6 +120,10 @@ class ApiSettings(BaseModel):
     @property
     def database(self) -> Path:
         return self.data_dir / "jobs.sqlite3"
+
+    @property
+    def kept_dir(self) -> Path:
+        return self.data_dir / "kept"
 
     @property
     def max_body_bytes(self) -> int:
@@ -191,6 +201,8 @@ class ApiSettings(BaseModel):
         take("RETIMER_DAILY_BUDGET_USD", "daily_budget_usd", float)
         take("RETIMER_RETENTION_HOURS", "retention_hours", float)
         take("RETIMER_CACHE_DAYS", "cache_days", float)
+        take("RETIMER_KEEP_SUBTITLES_DAYS", "keep_subtitles_days", float)
+        take("RETIMER_KEEP_SUBTITLES_MB", "keep_subtitles_bytes", megabytes)
         take("RETIMER_WORKERS", "workers", int)
         take("RETIMER_AGENT", "agent", agent)
         take("RETIMER_AGENT_MAX_COST_USD", "agent_max_cost_usd", float)
@@ -230,6 +242,7 @@ class ApiSettings(BaseModel):
             "auth_failures_per_minute",
             "retention_hours",
             "cache_days",
+            "keep_subtitles_bytes",
             "workers",
         )
         for name in positive:
@@ -243,6 +256,8 @@ class ApiSettings(BaseModel):
                 )
         if self.daily_budget_usd < 0 or self.agent_max_cost_usd < 0 or self.ocr_max_cost_usd < 0:
             raise ConfigError("a budget cannot be negative")
+        if self.keep_subtitles_days < 0:
+            raise ConfigError("keep_subtitles_days cannot be negative. 0 keeps nothing.")
         if self.agent not in AGENT_CHOICES:
             raise ConfigError(f"agent must be one of {', '.join(AGENT_CHOICES)}")
         if self.ocr_model not in OCR_MODEL_CHOICES:

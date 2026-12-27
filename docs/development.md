@@ -153,6 +153,7 @@ asks no provider. The agent is the exception: it is run when it is named,
 | `retimer.api.auth` | API keys: making, hashing and checking them |
 | `retimer.api.limits` | Rate limits |
 | `retimer.api.store` | Jobs in SQLite and their files, the queue, expiry |
+| `retimer.api.kept` | Copies of the subtitles of finished jobs, on a server that is set to keep them |
 | `retimer.api.worker` | Runs queued jobs and cleans up |
 | `retimer.api.config` | Settings from the environment |
 | `retimer.api.server` | Start-up checks, and logs that keep secrets out |

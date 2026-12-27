@@ -268,9 +268,11 @@ stranger.
   disk, so a playlist or script that points at other files or addresses is
   refused. Text is cleaned by patterns that read a line once, however it is
   built.
-- **Nothing is kept.** The audio of a job is deleted when the job is done, the
-  job with its files 24 hours later, transcripts and embeddings after 30 days.
-  `DELETE` removes a job at once.
+- **Nothing is kept, unless you say so.** The audio of a job is deleted when
+  the job is done, the job with its files 24 hours later, transcripts and
+  embeddings after 30 days. `DELETE` removes a job at once. A server that is
+  set to [keep the subtitles of its jobs](#keeping-the-subtitles-of-jobs)
+  is the exception.
 - **Errors say little.** A failure on the server's side reaches the client as
   a code and a sentence. The cause goes to the log, and the log blanks the
   provider keys and anything shaped like an API key.
@@ -296,6 +298,8 @@ stranger.
 | `RETIMER_DAILY_BUDGET_USD` | 5 | Provider cost of all jobs of one day (UTC). |
 | `RETIMER_RETENTION_HOURS` | 24 | How long a finished job is kept. |
 | `RETIMER_CACHE_DAYS` | 30 | How long transcripts and embeddings are kept. |
+| `RETIMER_KEEP_SUBTITLES_DAYS` | 0 | How long copies of the subtitles of finished jobs are kept for diagnosis. 0 keeps none. |
+| `RETIMER_KEEP_SUBTITLES_MB` | 2048 | What these copies may measure together. The oldest go first. |
 | `RETIMER_AGENT` | `haiku` | The model when a job names none: `haiku`, `sonnet` or `opus`. |
 | `RETIMER_AGENT_MAX_COST_USD` | 0.25 | What the agent may spend on one job. |
 | `RETIMER_AGENT_PROVIDER` | `openrouter` | Where the agent calls its model: `openrouter`, with the key the service has anyway, or `anthropic`, with `ANTHROPIC_RETIMER_API_KEY`. |
@@ -306,3 +310,30 @@ stranger.
 Jobs that are queued or running when the budget runs out still finish, so a
 day can end a little above it. A spending limit on the provider accounts
 themselves is the last line.
+
+## Keeping the subtitles of jobs
+
+A subtitle that came out wrong is often noticed days later, when its job is
+long gone: the Jellyfin plugin deletes a job as soon as it has the result.
+`RETIMER_KEEP_SUBTITLES_DAYS=90` makes the server keep a copy of every job that
+ends, so that the job can be looked into without asking anyone for the files.
+It is off by default.
+
+Each job gets a directory `kept/TIME-ID` under `RETIMER_DATA_DIR`, named by
+when it came in:
+
+| File | Content |
+| --- | --- |
+| `job.json` | The names the files came with, the options, the outcome, the summary or the error, the times, the label of the key, and the path of the code that ran. |
+| `target`, `reference_subtitle.0` and on | The subtitles as they were sent. |
+| `image_subtitle.gz` | The picture stream of a job that read an image subtitle. |
+| `result`, `matched_reference` | The subtitles that came out. |
+| `plan.json`, `report.json` | As the API hands them out. |
+
+Failed jobs are kept with what they were sent. Audio is never kept, and a file
+that is refused when it is submitted never becomes a job. No call of the API
+reaches the copies, and `DELETE` does not remove them. They are deleted after
+the days that are set, and before that, oldest first, when together they
+measure more than `RETIMER_KEEP_SUBTITLES_MB`. Turning the setting off stops
+new copies and leaves the old ones; delete the `kept` directory to be rid of
+them.

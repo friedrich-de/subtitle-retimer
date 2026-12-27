@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 from retimer.api.auth import KEY_PREFIX
-from retimer.api.config import ApiSettings, ConfigError
+from retimer.api.config import MB, ApiSettings, ConfigError
 from retimer.providers import OPENROUTER_KEY_ENV
 
 log = logging.getLogger("retimer.api")
@@ -142,6 +142,13 @@ def serve(
             "plain HTTP is accepted: keys and uploads cross the network unencrypted. "
             "Use this on a network you trust only, or put a proxy with HTTPS in front."
         )
+    if settings.keep_subtitles_days > 0:
+        log.info(
+            "the subtitles of finished jobs are kept in %s for %g days, up to %d MB",
+            settings.kept_dir,
+            settings.keep_subtitles_days,
+            settings.keep_subtitles_bytes // MB,
+        )
     _prepare_directories(settings)
     log.info(
         "starting on %s:%d with %d key(s): %s",
@@ -167,7 +174,7 @@ def serve(
 
 def work() -> int:
     """Run the worker alone, for a server that was started with --no-worker."""
-    from retimer.api.store import JobStore
+    from retimer.api.store import open_store
     from retimer.api.worker import Services, Worker, WorkerBusy
     from retimer.cache import CACHE_DIR_ENV, Cache
 
@@ -182,7 +189,7 @@ def work() -> int:
         for problem in found:
             print(f"error: {problem}", file=sys.stderr)
         return 2
-    store = JobStore(settings.data_dir, settings.retention_hours * 3600)
+    store = open_store(settings)
     cache = Cache(os.environ.get(CACHE_DIR_ENV) or settings.data_dir / "cache")
     worker = Worker(store, settings, Services(cache=cache))
     log.info("worker started on %s", settings.data_dir)
