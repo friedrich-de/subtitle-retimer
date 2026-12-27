@@ -590,3 +590,33 @@ def test_the_sync_command_needs_a_reference_subtitle_to_hand_one_back(tmp_path, 
     assert code == 1
     assert "--matched-reference needs --reference" in capsys.readouterr().err
     assert not (tmp_path / "pair.srt").exists()
+
+
+def in_rows(starts: list[int]) -> object:
+    """Captions that show every sentence as two rows, each an event with a place."""
+    events = []
+    for index, start in enumerate(starts):
+        words = SENTENCES[index].split()
+        half = len(words) // 2
+        events.append((start, "Default", f"{{\\pos(200,497)}}{' '.join(words[half:])}"))
+        events.append((start, "Default", f"{{\\pos(200,437)}}{' '.join(words[:half])}"))
+    return make_script(events)
+
+
+@pytest.mark.parametrize("placed", ["target", "reference"])
+def test_a_caption_that_was_joined_is_in_one_pair(run, placed):
+    truth = spread(20)
+    late = [start + 2_000 for start in truth]
+    target = in_rows(late) if placed == "target" else make_subtitle(late)
+    reference = in_rows(truth) if placed == "reference" else make_subtitle(truth)
+
+    result = run(target, reference=reference, options=Options(strip_formatting=True))
+
+    assert (len(result.subtitle), len(result.reference)) == (20, 20)
+    pairs = result.report.matched_reference.pairs
+    assert [[line.index for line in pair.target] for pair in pairs] == [[n] for n in range(1, 21)]
+    assert [[line.index for line in pair.reference] for pair in pairs] == [
+        [n] for n in range(1, 21)
+    ]
+    side = getattr(pairs[4], placed)[0].text
+    assert side.replace("\n", " ") == SENTENCES[4]

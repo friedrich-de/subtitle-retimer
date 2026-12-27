@@ -9,13 +9,15 @@ purpose, because what helps matching is not always what the user wants removed.
 from __future__ import annotations
 
 from collections import Counter
+from typing import Literal
 
 from pydantic import BaseModel
 
 from retimer import clean
+from retimer.captions import PlacedCaptions
 from retimer.classify import LineLabel, classify_lines
 from retimer.model import Subtitle
-from retimer.plan import ContentOp, RemoveLines, StripText
+from retimer.plan import ContentOp, JoinLines, PlainStyles, RemoveLines, StripText
 from retimer.text import is_drawing, to_plain
 
 
@@ -32,6 +34,9 @@ class Options(BaseModel):
     # Trim leading or trailing lines that the reference confirms are absent. This one
     # is decided while syncing, so it yields no content operation here.
     drop_unmatched: bool = True
+    # The format the output is written in, when the request names one. SRT has
+    # no places on the screen, so captions that need them are put in order.
+    output_format: Literal["srt", "ass"] | None = None
 
 
 class MatchLine(BaseModel):
@@ -70,9 +75,22 @@ def build_content_ops(
     if options.strip_formatting:
         steps.append(("formatting", strippers["formatting"]))
 
+    # Captions that place every row by itself fall apart where places are lost.
+    is_ass = subtitle.format == "ass"
+    places_lost = is_ass and (options.strip_formatting or options.output_format == "srt")
+    placed = PlacedCaptions(subtitle) if places_lost else None
+    readings = set(placed.readings()) if placed else set()
+    blank = set(placed.blank) if placed else set()
+
     for line in subtitle.lines:
         label = label_by_id[line.id]
         if label == "comment":
+            continue
+        if line.id in readings:
+            remove.setdefault("reading", []).append(line.id)
+            continue
+        if line.id in blank:
+            remove.setdefault("blank", []).append(line.id)
             continue
         if options.remove_karaoke and label == "song":
             remove.setdefault("karaoke", []).append(line.id)
@@ -105,6 +123,13 @@ def build_content_ops(
 
     ops: list[ContentOp] = [RemoveLines(reason=reason, ids=ids) for reason, ids in remove.items()]
     ops += [StripText(what=what, ids=strip[what]) for what, _ in steps if what in strip]
+    if placed:
+        gone = {line_id for ids in remove.values() for line_id in ids}
+        groups = placed.groups(without=gone)
+        if groups:
+            ops.append(JoinLines(groups=groups))
+    if is_ass and options.strip_formatting:
+        ops.append(PlainStyles())
     return ops
 
 

@@ -323,6 +323,24 @@ refused. On an open film, a signs track and the script of other content were
 refused without audio, and with the audio the same job was synced against the
 audio alone.
 
+## Captions that lose their places
+
+Japanese broadcast captions converted to ASS hold one event for every row of
+text, and one for every reading, the small kana above a word. Each has a place
+and a size of its own in its tags, and the style says nothing useful. Without
+the tags the rows would stack up in the wrong order in a corner of the screen,
+with the readings among them in full size.
+
+So where places are lost, because of `strip_formatting` or because an ASS file
+is written as SRT, the readings are taken out and the rows of one caption
+become one line of text, top to bottom and left to right. This is done for
+scripts that place nine of ten lines or more. A script by hand places its
+signs only and is not touched.
+
+Checked against 59 files of three series that their uploaders published in
+both forms, ASS with places and SRT: all 19,782 cues came out with the same
+text, 14 of them with a space more or less.
+
 ## The plan
 
 ```json
@@ -330,7 +348,9 @@ audio alone.
   "outcome": "synced",
   "content_ops": [
     {"op": "remove_lines", "reason": "karaoke", "ids": [1, 2, 10]},
-    {"op": "strip_text", "what": "hearing_impaired"}
+    {"op": "strip_text", "what": "hearing_impaired"},
+    {"op": "join_lines", "groups": [[12, 13], [15, 16]]},
+    {"op": "plain_styles"}
   ],
   "timing_ops": [
     {"op": "scale", "factor": 1.04271, "reason": "25 fps source, 23.976 fps reference"},
@@ -346,6 +366,8 @@ Rules the engine enforces:
 - Every time range refers to line start times in the original file. `scale` is
   applied first, then each line gets the shift of the range it started in, so
   the order of operations in the list does not matter.
+- `join_lines` only joins lines of one caption: placed, and on screen over
+  exactly the same time. `plain_styles` replaces the look of every ASS style.
 - `shift` keeps line durations. `scale` is the only operation that changes them,
   and at most one is allowed.
 - Ranges may not overlap, no line may be over before zero, and no line may move in

@@ -1,5 +1,5 @@
 from retimer import Options, build_views, classify_lines, loads
-from retimer.plan import RemoveLines, StripText
+from retimer.plan import PlainStyles, RemoveLines, StripText
 from retimer.views import build_match_view
 
 
@@ -32,6 +32,7 @@ def test_remove_signs_and_credits(ass):
         RemoveLines(reason="signs", ids=[7, 8]),
         RemoveLines(reason="credits", ids=[12]),
         StripText(what="formatting", ids=[1, 2, 4, 11]),
+        PlainStyles(),
     ]
 
 
@@ -53,6 +54,7 @@ def test_strip_formatting_removes_drawings(ass):
     assert ops_of(ass, strip_formatting=True) == [
         RemoveLines(reason="drawing", ids=[8]),
         StripText(what="formatting", ids=[1, 2, 4, 7, 11]),
+        PlainStyles(),
     ]
 
 

@@ -306,6 +306,7 @@ def run_job(job: Job, store: JobStore, settings: ApiSettings, services: Services
                 strip_formatting=options["strip_formatting"],
                 remove_symbols=options["remove_symbols"],
                 drop_unmatched=options["drop_unmatched"],
+                output_format=request.get("named_format"),
             ),
             audio_language=options.get("audio_language"),
             reference_language=options.get("reference_language"),

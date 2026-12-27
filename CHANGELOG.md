@@ -18,6 +18,9 @@ The first public release.
   their readings or after such a bracket, sound descriptions in 〔〕 or over two
   lines with readings, and names and sounds whose brackets a caption put in
   lines of their own.
+- Broadcast captions that place every row by itself stay readable without
+  their formatting and as SRT: readings go, and the rows of a caption become one
+  line of text in the right order.
 - An HTTP API with keys, rate limits, a daily budget and upload limits; HTTPS
   behind a proxy, or plain HTTP on a home network with `RETIMER_ALLOW_HTTP`.
 - A server can keep a copy of the subtitles every job took in and put out, to

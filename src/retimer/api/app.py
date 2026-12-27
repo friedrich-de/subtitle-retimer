@@ -582,6 +582,7 @@ class _Intake:
             )
             request["agent"] = agent
             request["output_format"] = options.output_format or request["target"]["format"]
+            request["named_format"] = options.output_format
             if options.matched_reference:
                 # Without a format of its own it takes the format of the
                 # reference subtitle the job is synced against. With several

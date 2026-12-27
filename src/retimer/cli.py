@@ -51,6 +51,7 @@ def _options(args: argparse.Namespace) -> Options:
         strip_formatting=args.strip_formatting,
         remove_symbols=args.remove_symbols,
         drop_unmatched=not getattr(args, "keep_unmatched", False),
+        output_format=args.format,
     )
 
 
