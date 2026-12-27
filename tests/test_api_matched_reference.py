@@ -287,3 +287,26 @@ def test_a_job_deleted_takes_its_matched_reference_along(tmp_path):
     assert service.client.delete(job["links"]["self"]).status_code == 204
 
     assert not service.store.directory(job["id"]).exists()
+
+
+def test_captions_are_joined_only_in_a_file_that_loses_their_places(tmp_path):
+    service = make_service(tmp_path)
+    truth = spread(20)
+    script = loads(srt(truth).decode())
+    script.format = "ass"
+    for event in script.ssa.events:
+        first, _, rest = event.text.partition(" ")
+        event.text = f"{{\\pos(200,440)}}{first}"
+        below = event.copy()
+        below.text = f"{{\\pos(200,500)}}{rest}"
+        script.ssa.events = [*script.ssa.events, below]
+    captions = dumps(script).encode()
+    files = {"target": srt([start + 2_000 for start in truth]), "reference_subtitle": captions}
+
+    kept = service.finished(files, ASKED)
+    asked = service.finished(files, json.dumps({"matched_reference": True, "output_format": "srt"}))
+
+    in_places = loads(service.client.get(kept["links"]["matched_reference"]).text)
+    assert (in_places.format, len(in_places)) == ("ass", 40)
+    joined = loads(service.client.get(asked["links"]["matched_reference"]).text)
+    assert [line.text.replace("\\N", " ") for line in joined.lines] == SENTENCES[:20]

@@ -46,6 +46,7 @@ class Subtitle:
         fmt: str,
         encoding: str = "utf-8",
         ids: list[int] | None = None,
+        joined: dict[int, int] | None = None,
     ) -> None:
         self.ssa = ssa
         self.format = fmt
@@ -53,6 +54,8 @@ class Subtitle:
         self.ids = list(ids) if ids is not None else list(range(len(ssa.events)))
         if len(self.ids) != len(ssa.events):
             raise ValueError("ids must match the events one to one")
+        # Lines whose text a plan put into another line, and the id of that line.
+        self.joined = dict(joined) if joined is not None else {}
 
     @property
     def lines(self) -> list[Line]:
@@ -73,4 +76,4 @@ class Subtitle:
         return len(self.ids)
 
     def copy(self) -> Subtitle:
-        return Subtitle(copy.deepcopy(self.ssa), self.format, self.encoding, self.ids)
+        return Subtitle(copy.deepcopy(self.ssa), self.format, self.encoding, self.ids, self.joined)

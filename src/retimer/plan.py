@@ -55,6 +55,24 @@ class StripText(BaseModel):
     ids: list[int] | None = None
 
 
+class JoinLines(BaseModel):
+    """Make the rows of one caption one line of text.
+
+    Each group holds lines that are on screen over exactly the same time, in
+    reading order. The first of them that is still there takes the text of
+    all, row by row, and the others go.
+    """
+
+    op: Literal["join_lines"] = "join_lines"
+    groups: list[list[int]]
+
+
+class PlainStyles(BaseModel):
+    """Give every style of an ASS file the look of a plain subtitle."""
+
+    op: Literal["plain_styles"] = "plain_styles"
+
+
 class Scale(BaseModel):
     """Multiply every time by `factor`. Corrects a frame rate difference."""
 
@@ -80,7 +98,7 @@ class Shift(BaseModel):
         return after_start and before_end
 
 
-ContentOp = Annotated[RemoveLines | StripText, Field(discriminator="op")]
+ContentOp = Annotated[RemoveLines | StripText | JoinLines | PlainStyles, Field(discriminator="op")]
 TimingOp = Annotated[Scale | Shift, Field(discriminator="op")]
 Outcome = Literal["synced", "already_in_sync", "partial", "rejected_no_match"]
 

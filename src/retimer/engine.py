@@ -8,8 +8,9 @@ from dataclasses import dataclass, field
 from pydantic import BaseModel
 
 from retimer import clean
+from retimer.captions import PlacedCaptions, make_plain
 from retimer.model import Subtitle
-from retimer.plan import Plan, RemoveLines, Scale, Shift, StripText
+from retimer.plan import JoinLines, PlainStyles, Plan, RemoveLines, Scale, Shift, StripText
 from retimer.text import to_plain
 
 # Real frame rate conversions lie between 25/29.97 and 29.97/25.
@@ -37,6 +38,8 @@ class ApplySummary:
     removed: dict[str, int] = field(default_factory=dict)
     stripped: dict[str, int] = field(default_factory=dict)
     emptied_by_strip: int = 0
+    # Lines whose text went into another line of the same caption.
+    joined: int = 0
     moved: int = 0
     lines_in: int = 0
     lines_out: int = 0
@@ -78,16 +81,37 @@ def validate_plan(subtitle: Subtitle, plan: Plan) -> list[PlanIssue]:
     """Return every reason the plan cannot run on this file. An empty list means it can."""
     issues: list[PlanIssue] = []
     known = set(subtitle.ids)
+    groups = [group for op in plan.content_ops if isinstance(op, JoinLines) for group in op.groups]
+    named = {line_id for group in groups for line_id in group}
+    for op in plan.content_ops:
+        if isinstance(op, RemoveLines | StripText):
+            named |= set(op.ids or [])
 
-    unknown = sorted(
-        {line_id for op in plan.content_ops for line_id in (op.ids or []) if line_id not in known}
-    )
+    unknown = sorted(named - known)
     if unknown:
         issues.append(
             PlanIssue(
                 code="unknown_ids",
                 message="content operations name lines that are not in the file",
                 ids=unknown[:_MAX_IDS_IN_ISSUE],
+            )
+        )
+
+    spans = {line.id: (line.start_ms, line.end_ms) for line in subtitle.lines}
+    placed = PlacedCaptions(subtitle) if groups else None
+    apart = [
+        line_id
+        for group in groups
+        for line_id in group
+        if line_id in known
+        and (line_id not in placed or spans[line_id] != spans.get(group[0], spans[line_id]))
+    ]
+    if apart:
+        issues.append(
+            PlanIssue(
+                code="not_one_caption",
+                message="lines can only be joined when they are placed and shown together",
+                ids=sorted(apart)[:_MAX_IDS_IN_ISSUE],
             )
         )
 
@@ -230,6 +254,21 @@ def apply_plan(subtitle: Subtitle, plan: Plan) -> ApplyResult:
             stripped[op.what] += 1
     summary.stripped = dict(stripped)
 
+    placed = None
+    for op in plan.content_ops:
+        if not isinstance(op, JoinLines):
+            continue
+        placed = placed or PlacedCaptions(subtitle)
+        for group in op.groups:
+            rest = [line_id for line_id in group if line_id not in removed]
+            if len(rest) < 2:
+                continue
+            first = rest[0]
+            events[first].text = placed.join({line_id: events[line_id].text for line_id in rest})
+            result.joined.update({line_id: first for line_id in rest[1:]})
+            removed.update(rest[1:])
+            summary.joined += len(rest) - 1
+
     kept_ids = [line_id for line_id in result.ids if line_id not in removed]
     for line_id in kept_ids:
         event = events[line_id]
@@ -241,6 +280,8 @@ def apply_plan(subtitle: Subtitle, plan: Plan) -> ApplyResult:
         event.start, event.end = start, end
 
     result.ssa.events = [events[line_id] for line_id in kept_ids]
+    if any(isinstance(op, PlainStyles) for op in plan.content_ops):
+        make_plain(result.ssa)
     result.ids = kept_ids
     summary.lines_out = len(kept_ids)
     return ApplyResult(subtitle=result, summary=summary)

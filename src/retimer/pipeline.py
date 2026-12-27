@@ -1302,7 +1302,7 @@ def with_matched_reference(prepared: Prepared, result: SyncResult) -> SyncResult
             "nothing says which lines of the two belong together."
         )
     else:
-        delivered = set(result.subtitle.ids)
+        delivered = {*result.subtitle.ids, *result.subtitle.joined}
         bar = prepared.settings.min_block_confidence
         spans: list[tuple[int, int]] = []
         # The lines each span stands for: a line, and the repeats joined into it.

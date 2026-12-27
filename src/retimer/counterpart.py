@@ -172,7 +172,46 @@ def _shown(subtitle: Subtitle) -> dict[int, PairedLine]:
             end_ms=line.end_ms,
             text=to_plain(line.text),
         )
+    # A line whose text went into another one is read there.
+    for line_id, into in subtitle.joined.items():
+        if into in shown:
+            shown[line_id] = shown[into]
     return shown
+
+
+def _through_joined(
+    groups: list[tuple[list[PairedLine], list[PairedLine]]],
+) -> list[tuple[list[PairedLine], list[PairedLine]]]:
+    """Groups that hold the same delivered line on either side, as one group.
+
+    The rows of a caption were linked one by one and are one line in the file.
+    """
+    parent = list(range(len(groups)))
+
+    def root(index: int) -> int:
+        while parent[index] != index:
+            parent[index] = parent[parent[index]]
+            index = parent[index]
+        return index
+
+    first: dict[tuple[int, int], int] = {}
+    for number, sides in enumerate(groups):
+        for side, lines in enumerate(sides):
+            for line in lines:
+                parent[root(number)] = root(first.setdefault((side, line.index), number))
+    whole: dict[int, tuple[dict[int, PairedLine], dict[int, PairedLine]]] = {}
+    for number, sides in enumerate(groups):
+        into = whole.setdefault(root(number), ({}, {}))
+        for side, lines in enumerate(sides):
+            into[side].update({line.index: line for line in lines})
+    return [
+        (sorted(ours.values(), key=_index), sorted(theirs.values(), key=_index))
+        for ours, theirs in whole.values()
+    ]
+
+
+def _index(line: PairedLine) -> int:
+    return line.index
 
 
 def pair_lines(
@@ -189,16 +228,16 @@ def pair_lines(
     a pair that has lost one of its sides is no pair.
     """
     in_reference, in_target = _shown(reference), _shown(target)
-    pairs = []
+    found = []
     for group_events, group_spans in _groups(links):
         ours = {line_id for index in group_events for line_id in events[index].line_ids}
         theirs = {line_id for index in group_spans for line_id in span_ids[index]}
         ref_lines = [in_reference[line_id] for line_id in ours if line_id in in_reference]
         target_lines = [in_target[line_id] for line_id in theirs if line_id in in_target]
-        if not ref_lines or not target_lines:
-            continue
-        ref_lines.sort(key=lambda line: line.index)
-        target_lines.sort(key=lambda line: line.index)
+        if ref_lines and target_lines:
+            found.append((ref_lines, target_lines))
+    pairs = []
+    for ref_lines, target_lines in _through_joined(found):
         both = ref_lines + target_lines
         pairs.append(
             LinePair(
