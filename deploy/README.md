@@ -24,7 +24,7 @@ HTTPS and from which address. The examples below use
 | `/opt/retimer/repo.git`, `bin`, `python`, `cache` | `deploy` | A copy of the repository, `uv`, and what `uv` downloads. |
 | `/opt/retimer/.ssh` | `deploy` | Only for a private repository: the deploy key that reads it. |
 | `/opt/retimer/smoke` | `deploy` | The film the smoke test uploads (`smoke_test.py` fetches it). |
-| `/var/lib/retimer` | `retimer` | Jobs, uploads while they arrive, the cache of transcripts. |
+| `/var/lib/retimer` | `retimer` | Jobs, uploads while they arrive, the cache of transcripts, and the subtitles of finished jobs if they are kept. |
 | `/etc/retimer/retimer.env` | `root` | Settings that are not secret. |
 | `/etc/retimer/secrets.env` | `root`, mode 600 | The OpenRouter key and the hashes of the API keys. |
 | `/etc/retimer/selfcheck.key` | `root`, group `deploy` | An API key of its own for the smoke test. |
@@ -51,7 +51,23 @@ sudo systemctl restart retimer
 ```
 
 Settings are in `/etc/retimer/retimer.env`, one `NAME=value` a line, and take
-effect at the next restart. The README of the repository lists them.
+effect at the next restart. [docs/http-api.md](../docs/http-api.md#what-keeps-the-service-closed)
+lists them.
+
+## Looking into a bad result
+
+With `RETIMER_KEEP_SUBTITLES_DAYS` set in `/etc/retimer/retimer.env`, the
+subtitles of every finished job stay under `/var/lib/retimer/kept`, one
+directory a job, the oldest first. What is in them is in
+[docs/http-api.md](../docs/http-api.md#keeping-the-subtitles-of-jobs). Only root
+and the service can read them:
+
+```bash
+sudo grep -rl --include=job.json 'S02E01' /var/lib/retimer/kept    # by a part of a file name
+sudo cat /var/lib/retimer/kept/TIME-ID/job.json
+sudo tar -C /var/lib/retimer/kept -czf - TIME-ID > job.tar.gz      # to take a job along
+sudo journalctl -u retimer | grep ID                               # what the log said about it
+```
 
 ## Keys
 

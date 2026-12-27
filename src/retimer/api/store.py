@@ -14,10 +14,13 @@ import sqlite3
 import time
 import uuid
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+from retimer.api.config import ApiSettings
+from retimer.api.kept import KeptJobs
 
 # The files of a job, by what they are.
 TARGET = "target"
@@ -132,11 +135,20 @@ def _day(now: float) -> str:
 class JobStore:
     """Safe to use from several threads and from several processes."""
 
-    def __init__(self, data_dir: Path, retention_s: float, clock=time.time) -> None:
+    def __init__(
+        self,
+        data_dir: Path,
+        retention_s: float,
+        clock=time.time,
+        *,
+        kept: KeptJobs | None = None,
+    ) -> None:
         self.data_dir = Path(data_dir)
         self.jobs_dir = self.data_dir / "jobs"
         self.retention_s = retention_s
         self._clock = clock
+        # Where finished jobs are copied to, on a server that keeps them.
+        self.kept = kept
         self.jobs_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.path = self.data_dir / "jobs.sqlite3"
         with closing(self._connect()) as connection, connection:
@@ -249,8 +261,14 @@ class JobStore:
         error: dict[str, str] | None = None,
         cost_usd: float = 0.0,
     ) -> None:
-        """Close the job. Its audio or image subtitle is deleted now, the rest when it expires."""
+        """Close the job. Its audio or image subtitle is deleted now, the rest when it expires.
+
+        A server that keeps the subtitles of its jobs copies them first. Once
+        the job is closed, its client may delete it.
+        """
         now = self._clock()
+        if self.kept is not None:
+            self._keep(job_id, outcome, now, summary, error, cost_usd)
         with closing(self._connect()) as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
@@ -284,6 +302,32 @@ class JobStore:
         if is_job_id(job_id):
             for name in (REFERENCE_AUDIO, IMAGE_SUBTITLE):
                 (self.directory(job_id) / name).unlink(missing_ok=True)
+
+    def _keep(
+        self,
+        job_id: str,
+        outcome: str,
+        now: float,
+        summary: dict[str, Any] | None,
+        error: dict[str, str] | None,
+        cost_usd: float,
+    ) -> None:
+        job = self.get(job_id)
+        if job is None or job.status == FINISHED:
+            return
+        ended = replace(
+            job,
+            status=FINISHED,
+            stage=None,
+            outcome=outcome,
+            summary=summary,
+            error=error,
+            cost_usd=cost_usd,
+            finished_at=now,
+        )
+        self.kept.keep(
+            ended, self.directory(job_id), leave_out=(REFERENCE_AUDIO,), pack=IMAGE_SUBTITLE
+        )
 
     def delete(self, job_id: str, owner: str) -> str | None:
         """Delete a job and its files. Returns "deleted", "running", or None when unknown.
@@ -375,3 +419,15 @@ class JobStore:
             if age > _ORPHAN_AGE_S:
                 shutil.rmtree(directory, ignore_errors=True)
         return len(rows)
+
+
+def open_store(settings: ApiSettings) -> JobStore:
+    """The jobs of a server, and the place it keeps their subtitles in if it is set to."""
+    kept = None
+    if settings.keep_subtitles_days > 0:
+        kept = KeptJobs(
+            settings.kept_dir,
+            keep_s=settings.keep_subtitles_days * 86400,
+            max_bytes=settings.keep_subtitles_bytes,
+        )
+    return JobStore(settings.data_dir, settings.retention_hours * 3600, kept=kept)

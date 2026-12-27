@@ -161,7 +161,10 @@ dialogue lines for their embeddings, parts of the files for the model, the
 audio for a transcript when a job has audio, and the pictures of a picture
 subtitle to be read. Nothing else is sent anywhere.
 The audio of a job is deleted when the job is done, the job with its files 24
-hours later, and transcripts and embeddings after 30 days.
+hours later, and transcripts and embeddings after 30 days. To be able to look
+into a bad result later, you can have the server
+[keep the subtitles of its jobs](docs/http-api.md#keeping-the-subtitles-of-jobs).
+That is off by default.
 
 ## Documentation
 

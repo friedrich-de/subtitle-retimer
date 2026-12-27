@@ -457,8 +457,12 @@ class Worker:
         return True
 
     def housekeeping(self) -> None:
-        """Delete what has expired: jobs, stray uploads and old cache entries."""
+        """Delete what has expired: jobs, stray uploads, kept copies and old cache entries."""
         deleted = self.store.sweep()
+        if self.store.kept is not None:
+            dropped = self.store.kept.sweep()
+            if dropped:
+                log.info("cleanup: %d kept copies of jobs deleted", dropped)
         pruned = self.services.cache.prune(self.settings.cache_days * 86400)
         if deleted or pruned:
             log.info(

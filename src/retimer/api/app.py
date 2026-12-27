@@ -49,6 +49,7 @@ from retimer.api.store import (
     TARGET,
     Job,
     JobStore,
+    open_store,
     reference_file,
 )
 from retimer.api.worker import Services, Worker, agent_available, matched_reference_source
@@ -739,7 +740,7 @@ def create_app(
 ) -> FastAPI:
     """Build the service. `services` and `probe` are where tests put stand-ins."""
     settings.check()
-    store = JobStore(settings.data_dir, settings.retention_hours * 3600)
+    store = open_store(settings)
     if services is None:
         cache_dir = os.environ.get(CACHE_DIR_ENV) or settings.data_dir / "cache"
         services = Services(cache=Cache(cache_dir))
