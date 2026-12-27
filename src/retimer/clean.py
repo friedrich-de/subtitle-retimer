@@ -58,8 +58,23 @@ _SYMBOLS = re.compile(
 # so a bracket goes whether or not its partner is in the same line. The words
 # stay. Chinese and Korean write titles in 《 》 and 〈 〉, so these go only from
 # a subtitle in Japanese.
-_VOICE_MARKS = re.compile("[《》≪≫＜＞〈〉｟｠⦅⦆⸨⸩]+")
-_VOICE_MARK_OPENERS = "《≪＜〈｟⦅⸨"
+_VOICE_MARKS = re.compile("[《》≪≫＜＞〈〉｟｠⦅⦆⸨⸩\ufdd0-\ufdd3]+")
+_VOICE_MARK_OPENERS = "《≪＜〈｟⦅⸨\ufdd0\ufdd2"
+# Some stations put a narrator's words in square brackets, where others put
+# sounds: ［こうして足利の郎党たちが➡ / 新しい時代のビジョンを固めていた頃…］.
+# In such a file they are voice marks. They are swapped for these characters,
+# which stand for nothing in Unicode, and no step takes them for a sound's.
+_NARRATION = str.maketrans("[]［］", "\ufdd0\ufdd1\ufdd2\ufdd3")
+_NARRATION_AS_WRITTEN = str.maketrans("\ufdd0\ufdd1\ufdd2\ufdd3", "[]［］")
+# What a voice comes from, also in a file with narration: ［ﾏｲｸ］, ［TV］.
+_DEVICE_LABEL = re.compile(
+    "([\\[［][\u30a0-\u30ff\uff65-\uff9fA-Za-z\uff21-\uff3a\uff41-\uff5a]{1,12}[\\]］])"
+)
+# A stretch that runs over several captions ends within this many.
+_NARRATION_CAPTIONS = 6
+# At least one in this many square brackets of a file with narration runs over
+# several captions. Fewer are slips in a file that has sounds in them.
+_NARRATION_SHARE = 20
 # Where a line is placed: {\pos(x,y)}.
 _POSITION = re.compile(r"\\pos\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)")
 _KANA = re.compile("[\u3041-\u30ff\u31f0-\u31ff\uff66-\uff9d]")
@@ -405,8 +420,8 @@ def reads_as_japanese(texts: Iterable[str]) -> bool:
     return letters > 0 and kana >= letters / 10
 
 
-def _shown_together(lines: Iterable[Line]) -> list[list[Line]]:
-    """Lines on screen over exactly the same time, two or more, in reading order.
+def _captions(lines: Iterable[Line]) -> list[list[Line]]:
+    """Lines on screen over exactly the same time, in reading order.
 
     Lines that are all placed with \\pos are read top to bottom and left to
     right, others in the order of the file.
@@ -415,18 +430,61 @@ def _shown_together(lines: Iterable[Line]) -> list[list[Line]]:
     for line in lines:
         if not line.is_comment and not is_drawing(line.text):
             groups[(line.start_ms, line.end_ms)].append(line)
-    together = []
+    captions = []
     for group in groups.values():
-        if len(group) < 2:
-            continue
         places = [_POSITION.search("".join(OVERRIDE_BLOCK.findall(line.text))) for line in group]
         if all(place is not None for place in places):
             rows = [(float(place[2]), float(place[1])) for place in places if place is not None]
             group = [
                 line for _, _, line in sorted(zip(rows, range(len(group)), group, strict=True))
             ]
-        together.append(group)
-    return together
+        captions.append(group)
+    return captions
+
+
+def _narrates_in_squares(lines: Iterable[Line]) -> bool:
+    """Whether square brackets hold what a narrator says, not sounds.
+
+    What a narrator says runs on from one caption into the next, with the
+    opening bracket in the first and the closing one in the last. The name of
+    a sound never does.
+    """
+    within = over = 0
+    captions_since_opener = _NARRATION_CAPTIONS
+    for caption in sorted(_captions(lines), key=lambda caption: caption[0].start_ms):
+        captions_since_opener += 1
+        text = _BREAK.join(_DEVICE_LABEL.sub("", strip_tags(line.text)) for line in caption)
+        if not any(char in text for char in "[]［］"):
+            continue
+        pairs = _bracket_pairs(text)
+        within += sum(1 for opener in pairs if text[opener] in "[［")
+        paired = pairs.keys() | set(pairs.values())
+        lone = [char for i, char in enumerate(text) if char in "[]［］" and i not in paired]
+        if any(char in "]］" for char in lone) and captions_since_opener < _NARRATION_CAPTIONS:
+            over += 1
+            captions_since_opener = _NARRATION_CAPTIONS
+        if any(char in "[［" for char in lone):
+            captions_since_opener = 0
+    return over > 0 and over * _NARRATION_SHARE >= within
+
+
+def _mark_narration(text: str) -> str:
+    """The text with its square brackets as marks of a narrator's voice."""
+    pieces = _DEVICE_LABEL.split(text)
+    pieces[::2] = [piece.translate(_NARRATION) for piece in pieces[::2]]
+    return "".join(pieces)
+
+
+def narration_marker(subtitle: Subtitle) -> Callable[[str], str]:
+    """What to read a text of the subtitle through, so that narration is not taken for a sound.
+
+    Where square brackets hold a narrator's words, they come out as characters
+    that no rule about sounds knows. In any other subtitle texts stay as they are.
+    """
+    lines = [line for line in subtitle.lines if not line.is_comment]
+    if _narrates_in_squares(lines) and reads_as_japanese(line.text for line in lines):
+        return _mark_narration
+    return lambda text: text
 
 
 class _SplitCaption(NamedTuple):
@@ -441,23 +499,26 @@ class _SplitCaption(NamedTuple):
     found: bool
 
 
-def _split_stretches(lines: Sequence[Line]) -> _SplitCaption:
+def _split_stretches(lines: Sequence[Line], mark: Callable[[str], str]) -> _SplitCaption:
     """Brackets that open and close in different lines shown together.
 
     Some broadcast captions put each piece of a caption in a line of its own,
-    with the brackets of a speaker's name or a sound apart: （ / 少女 / ）.
+    with the brackets of a speaker's name or a sound apart: （ / 少女 / ）. The
+    texts are read through `mark`, which sets narration apart.
     """
     inside: set[int] = set()
     end_with_closer: set[int] = set()
     start_with_opener: set[int] = set()
     found = False
-    for group in _shown_together(lines):
+    for group in _captions(lines):
+        if len(group) < 2:
+            continue
         text = ""
         starts: list[int] = []
         spans: list[tuple[int, int]] = []
         for line in group:
             starts.append(len(text))
-            text += LINE_BREAK.sub(" ", strip_tags(line.text))
+            text += LINE_BREAK.sub(" ", mark(strip_tags(line.text)))
             spans.append((starts[-1], len(text)))
             text += _BREAK
         pairs = _bracket_pairs(text)
@@ -523,24 +584,28 @@ def strippers_for(subtitle: Subtitle) -> dict[str, Stripper]:
     apart from its brackets, the hearing-impaired stripper empties the lines
     inside the brackets and cuts the rest from the lines that hold them. In
     such a caption a bracket on its own pairs with one in another line, so no
-    bracket counts as stray.
+    bracket counts as stray. Where square brackets hold a narrator's words, the
+    words stay, and the brackets go with the symbols.
     """
     lines = [line for line in subtitle.lines if not line.is_comment]
     japanese = reads_as_japanese(line.text for line in lines)
-    split = _split_stretches(lines)
+    mark = narration_marker(subtitle)
+    split = _split_stretches(lines, mark)
 
     def hearing_impaired(line_id: int, text: str) -> str:
         if line_id in split.inside:
             return ""
         text = _cut_at_lone_bracket(
-            text,
+            mark(text),
             through_closer=line_id in split.end_with_closer,
             from_opener=line_id in split.start_with_opener,
         )
-        return remove_hearing_impaired(text)
+        return remove_hearing_impaired(text).translate(_NARRATION_AS_WRITTEN)
 
     def symbols(_: int, text: str) -> str:
-        return remove_symbols(text, japanese=japanese, stray_brackets=japanese and not split.found)
+        stray_brackets = japanese and not split.found
+        text = remove_symbols(mark(text), japanese=japanese, stray_brackets=stray_brackets)
+        return text.translate(_NARRATION_AS_WRITTEN)
 
     return {
         "hearing_impaired": hearing_impaired,

@@ -17,7 +17,8 @@ The first public release.
   voice off screen, round brackets left without a partner, speaker names with
   their readings or after such a bracket, sound descriptions in 〔〕 or over two
   lines with readings, and names and sounds whose brackets a caption put in
-  lines of their own.
+  lines of their own. A narrator's words in square brackets are told apart
+  from sounds and stay.
 - Broadcast captions that place every row by itself stay readable without
   their formatting and as SRT: readings go, and the rows of a caption become one
   line of text in the right order.

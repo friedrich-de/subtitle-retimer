@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
+from retimer.clean import narration_marker
 from retimer.model import Line, Subtitle
 from retimer.text import (
     MUSIC_SYMBOLS,
@@ -164,15 +166,16 @@ def classify_lines(subtitle: Subtitle) -> list[LineLabel]:
     """Label every line of the file. The result has one entry per line, in file order."""
     song_styles = _song_styles(subtitle)
     dialogue_styles = _dialogue_styles(subtitle, song_styles)
+    mark = narration_marker(subtitle)
     labels = []
     for line in subtitle.lines:
-        label, confidence, reasons = _classify(line, dialogue_styles, song_styles)
+        label, confidence, reasons = _classify(line, dialogue_styles, song_styles, mark)
         labels.append(LineLabel(line.id, label, confidence, tuple(reasons)))
     return labels
 
 
 def _classify(
-    line: Line, dialogue_styles: set[str], song_styles: set[str]
+    line: Line, dialogue_styles: set[str], song_styles: set[str], mark: Callable[[str], str]
 ) -> tuple[Label, float, list[str]]:
     text, style = line.text, line.style
     if line.is_comment:
@@ -205,7 +208,7 @@ def _classify(
         return "sign", 0.75, ["positioned on screen", f"style '{style}' is not a dialogue style"]
     if _is_music_line(plain):
         return "song", 0.85, ["wrapped in music symbols"]
-    if _is_sound_description(plain):
+    if _is_sound_description(mark(plain)):
         return "sound_description", 0.9, ["whole line is in brackets"]
 
     if positioned:
